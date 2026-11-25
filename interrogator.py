@@ -6,8 +6,8 @@ Created on Fri Oct 17 14:19:23 2025
 
 For the AFR Arcadia Optronix Interrogator
 """
-__version__='1.9.2'
-__date__='2026.09.23'
+__version__='1.9.3'
+__date__='2026.11.20'
 
 
 import socket
@@ -85,23 +85,19 @@ class Interrogator:
 
     def __init__(self, ip,
                  pc_ip,
-                 params: Params_interrogator=Params_interrogator()):
+                 params: Optional[Params_interrogator] = None):
         if pc_ip==None:
             pc_ip = get_local_ip()
             
         self.module_ip=ip
         self.cfg = InterrogatorUDPConfig()
-        self.params=params
-        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        # Просим у ОС большой буфер приёма, чтобы не терять пакеты при пиковой нагрузке
-        try:
-            self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, self.cfg.recv_buf_size)
-        except Exception:
-            pass
-        self._sock.bind((pc_ip, self.cfg.pc_bind_port))
-        self._sock.settimeout(self.cfg.recv_timeout)
+        # Свой объект параметров для каждого экземпляра (раньше значение по умолчанию
+        # создавалось один раз и было общим для всех экземпляров)
+        self.params = params if params is not None else Params_interrogator()
 
-        # Поток и флаг остановки для приёма рабочего потока 0x30 0x02
+        # Поток и флаг остановки для приёма рабочего потока 0x30 0x02.
+        # Создаются ДО сокета, чтобы close() работал и для частично созданного объекта.
+        self._sock: Optional[socket.socket] = None
         self._rx_thread: Optional[threading.Thread] = None
         self._rx_stop = threading.Event()
 
@@ -110,6 +106,7 @@ class Interrogator:
         self._ring_lock = threading.Lock()
         self._latest_freq_frame: Optional[dict] = None
         self.rx_fps: float = 0.0   # фактическая частота приёма кадров (кадров/с)
+        self._rx_queue = deque()
 
         # Пользовательские колбэки, вызываются на каждый принятый кадр
         self._callbacks: List[Callable[[dict], None]] = []
@@ -128,26 +125,85 @@ class Interrogator:
         self.ad_step_ghz: Optional[float] = None       # AD шаг сетки (между индексами)
         self.sweep_direction_decreasing: Optional[bool] = None  # True, если свип идёт в сторону убывания частоты
         self.waves=None # массив длин волн, на которых измеряется спектр при текущей конфигурации свипа
-        self.update_waves()
 
-        
-        # При инициализации отправим STOP, чтобы модуль прекратил поток, если он был включён ранее
-        self.stop_freq_stream()
-        
-        self._rx_queue = deque()
-        # try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        # Просим у ОС большой буфер приёма, чтобы не терять пакеты при пиковой нагрузке
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, self.cfg.recv_buf_size)
+        except Exception:
+            pass
+        try:
+            sock.bind((pc_ip, self.cfg.pc_bind_port))
+        except OSError as e:
+            sock.close()
+            raise InterrogatorError(
+                'Cannot bind UDP port {} on {}: {}. The port may be held by another '
+                'running copy of the program or by a connection that was not closed.'
+                .format(self.cfg.pc_bind_port, pc_ip, e)
+            ) from e
+        sock.settimeout(self.cfg.recv_timeout)
+        self._sock = sock
 
-        # except Exception as e:
-        #     print(str(e))
+        # Всё, что ниже, общается с прибором и может упасть (например, по таймауту,
+        # если прибор не отвечает). В этом случае порт нужно сразу освободить.
+        try:
+            self.update_waves()
+            # При инициализации отправим STOP, чтобы модуль прекратил поток, если он был включён ранее
+            self.stop_freq_stream()
+        except Exception:
+            self.close()
+            raise
+
+    def close(self):
+        """
+        Останавливает приёмный поток и закрывает UDP-сокет (освобождает порт).
+        Безопасно вызывать повторно и для частично созданного объекта.
+        Команду STOP прибору не отправляет — для этого перед close() вызовите stop_freq_stream().
+        """
+        stop = getattr(self, '_rx_stop', None)
+        if stop is not None:
+            stop.set()
+        th = getattr(self, '_rx_thread', None)
+        if th is not None and th.is_alive() and th is not threading.current_thread():
+            th.join(timeout=1.0)
+        self._rx_thread = None
+
+        sock = getattr(self, '_sock', None)
+        self._sock = None
+        if sock is not None:
+            # shutdown() для неподключённого UDP-сокета не нужен (и бросает ENOTCONN)
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    @property
+    def is_closed(self) -> bool:
+        return getattr(self, '_sock', None) is None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            self.stop_freq_stream()
+        except Exception:
+            pass
+        self.close()
+        return False
 
     def __del__(self):
-       # Никакой логики кроме попытки безопасного закрытия
-       try:
-           self._sock.shutdown(socket.SHUT_RDWR)
-           self._sock.close()
-       except Exception:
-           print('Error while close connection')
-           pass
+        # Подстраховка; основной путь — явный вызов close()
+        try:
+            self.close()
+        except Exception:
+            pass
+
+    def _get_sock(self) -> socket.socket:
+        sock = self._sock
+        if sock is None:
+            raise InterrogatorError('Interrogator connection is closed')
+        return sock
 
     # ------------------- Утилиты конвертации -------------------
 
@@ -191,14 +247,15 @@ class Interrogator:
 
     def _send(self, payload: bytes):
         # «сырой» UDP sendto
-        self._sock.sendto(payload, (self.module_ip, self.cfg.module_port))
+        self._get_sock().sendto(payload, (self.module_ip, self.cfg.module_port))
 
     def _recv_datagram(self, timeout: Optional[float] = None) -> Optional[bytes]:
         # Блокирующий приём одного UDP датаграммы с таймаутом
+        sock = self._get_sock()
         if timeout is not None:
-            self._sock.settimeout(timeout)
+            sock.settimeout(timeout)
         try:
-            data, _ = self._sock.recvfrom(65536)
+            data, _ = sock.recvfrom(65536)
             return data
         except socket.timeout:
             return None
@@ -584,10 +641,20 @@ class Interrogator:
         recv_cnt = 0
     
         while not self._rx_stop.is_set():
+            sock = self._sock
+            if sock is None:
+                break  # сокет закрыт через close()
             try:
-                data, _ = self._sock.recvfrom(65536)
+                data, _ = sock.recvfrom(65536)
                 t_recv_perf = _t.perf_counter()
             except socket.timeout:
+                continue
+            except OSError as e:
+                # После close() recvfrom падает с OSError — выходим, а не крутимся в цикле.
+                # Прочие OSError (например, WinError 10054 на UDP) — логируем и продолжаем.
+                if self._rx_stop.is_set() or self._sock is None:
+                    break
+                print("RX exception:", repr(e))
                 continue
             except Exception as e:
                 # Логируем и продолжаем, а не выходим
@@ -1224,7 +1291,8 @@ if __name__ == "__main__":
     # print(time_stamp,data)
     # it.stop_freq_stream()
     # #%%
-    del it
+    it.stop_freq_stream()
+    it.close()
     
    #%%
     # FBGs=it.get_single_FBG_measurement()

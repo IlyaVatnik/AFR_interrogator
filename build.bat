@@ -21,7 +21,7 @@ if not exist ".venv\Scripts\python.exe" (
 set "PYTHON=.venv\Scripts\python.exe"
 
 echo ==================================================
-echo Building AFR interrogator 2.0.0
+echo Building AFR interrogator
 echo Python: %PYTHON%
 echo ==================================================
 

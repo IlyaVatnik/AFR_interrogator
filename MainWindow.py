@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
 
-__version__ = '2.1.0'
-__date__ = '2026.11.11'
-
 import os
 import ast
 import csv
@@ -184,6 +181,8 @@ class MainWindow(ThreadedMainWindow):
 
     def connect_interrogator(self, pressed):
         if pressed:
+            # если от прошлого подключения что-то осталось — освободить порт до нового bind
+            self._close_interrogator()
             try:
                 self.it = Interrogator(self.params.it.it_IP, self.params.it.PC_IP)
                 set_parameters(self.it.params, get_parameters(self.params.it))
@@ -192,7 +191,8 @@ class MainWindow(ThreadedMainWindow):
                 self.logText('Connected to interrogator')
             except Exception as e:
                 self.logWarningText(str(e))
-                self.it = None
+                # объект мог успеть создаться (например, упал set_gains) — закрыть сокет
+                self._close_interrogator()
                 try:
                     self.ui.pushButton_connect_it.setChecked(False)
                 except Exception:
@@ -210,16 +210,27 @@ class MainWindow(ThreadedMainWindow):
             except Exception:
                 pass
 
-            try:
-                if self.it is not None:
-                    self.it.stop_freq_stream()
-            except Exception:
-                pass
-
             self._stream_users.clear()
             self._release_stream(None)
-            self.it = None
+            self._close_interrogator()
             self.logText('disconnected from interrogator')
+
+    def _close_interrogator(self):
+        """Останавливает поток кадров прибора и закрывает UDP-сокет (освобождает порт 8001)."""
+        it, self.it = self.it, None
+        if it is None:
+            return
+        try:
+            it.stop_freq_stream()
+        except Exception:
+            pass
+        try:
+            it.close()
+        except Exception as e:
+            try:
+                self.logWarningText('Error while closing interrogator: ' + str(e))
+            except Exception:
+                pass
 
     def set_gains(self):
         if self.it is None:
@@ -1137,12 +1148,20 @@ class MainWindow(ThreadedMainWindow):
             name = '1'
         return os.path.join(self.saving_dir_path, name + ext)
 
+    def closeEvent(self, event):
+        # При закрытии окна — тот же путь, что и по кнопке Disconnect
+        try:
+            if self.ui.pushButton_connect_it.isChecked():
+                self.ui.pushButton_connect_it.setChecked(False)
+            else:
+                self._close_interrogator()
+        except Exception:
+            pass
+        super().closeEvent(event)
+
     def __del__(self):
         try:
-            if self.it is not None:
-                self.it._sock.shutdown(2)
-                self.it._sock.close()
-                self.it = None
+            self._close_interrogator()
         except Exception:
             pass
 
