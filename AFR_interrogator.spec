@@ -5,7 +5,7 @@ a = Analysis(
     ['GUI_interrogator.py'],
     pathex=[],
     binaries=[],
-    datas=[('Params.txt', '.'), ('app_icon.ico', '.')],
+    datas=[('Params.txt', '.'), ('FBG_thermometry_settings.txt', '.'), ('app_icon.ico', '.')],
     hiddenimports=['pyqtgraph'],
     hookspath=[],
     hooksconfig={},

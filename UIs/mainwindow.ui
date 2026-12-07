@@ -650,12 +650,133 @@
               </widget>
              </widget>
             </item>
-           </layout>
+            </layout>
+           </widget>
+           <widget class="QWidget" name="page_temperature">
+            <property name="geometry">
+             <rect>
+              <x>0</x>
+              <y>0</y>
+              <width>1109</width>
+              <height>492</height>
+             </rect>
+            </property>
+            <attribute name="label">
+             <string>Temperature distributions</string>
+            </attribute>
+            <layout class="QVBoxLayout" name="verticalLayout_temperature">
+             <item>
+              <widget class="QGroupBox" name="groupBox_temperature">
+               <property name="minimumSize">
+                <size>
+                 <width>0</width>
+                 <height>170</height>
+                </size>
+               </property>
+               <property name="title">
+                <string>Temperature distribution</string>
+               </property>
+               <widget class="QPushButton" name="pushButton_start_temperature_measurements">
+                <property name="geometry">
+                 <rect>
+                  <x>10</x>
+                  <y>30</y>
+                  <width>200</width>
+                  <height>23</height>
+                 </rect>
+                </property>
+                <property name="toolTip">
+                 <string>Start live spatial temperature distribution (open a separate pyqtgraph window)</string>
+                </property>
+                <property name="text">
+                 <string>Start measurements</string>
+                </property>
+                <property name="checkable">
+                 <bool>true</bool>
+                </property>
+               </widget>
+               <widget class="QPushButton" name="pushButton_calibrate_temperatures">
+                <property name="geometry">
+                 <rect>
+                  <x>230</x>
+                  <y>30</y>
+                  <width>220</width>
+                  <height>23</height>
+                 </rect>
+                </property>
+                <property name="toolTip">
+                 <string>Record current FBG wavelengths and current temperature into the thermometry settings file</string>
+                </property>
+                <property name="text">
+                 <string>Calibrate temperatures</string>
+                </property>
+               </widget>
+               <widget class="QPushButton" name="pushButton_choose_temperature_settings">
+                <property name="geometry">
+                 <rect>
+                  <x>470</x>
+                  <y>30</y>
+                  <width>190</width>
+                  <height>23</height>
+                 </rect>
+                </property>
+                <property name="toolTip">
+                 <string>Choose a different FBG thermometry settings file</string>
+                </property>
+                <property name="text">
+                 <string>Choose settings file</string>
+                </property>
+               </widget>
+               <widget class="QLineEdit" name="lineEdit_temperature_settings_file">
+                <property name="geometry">
+                 <rect>
+                  <x>10</x>
+                  <y>65</y>
+                  <width>900</width>
+                  <height>20</height>
+                 </rect>
+                </property>
+                <property name="text">
+                 <string>FBG_thermometry_settings.txt</string>
+                </property>
+               </widget>
+               <widget class="QLabel" name="label_temperature_info">
+                <property name="geometry">
+                 <rect>
+                  <x>10</x>
+                  <y>95</y>
+                  <width>900</width>
+                  <height>42</height>
+                 </rect>
+                </property>
+                <property name="text">
+                 <string>Settings: FBG_thermometry_settings.txt</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </widget>
+             </item>
+             <item>
+              <spacer name="verticalSpacer_temperature">
+               <property name="orientation">
+                <enum>Qt::Vertical</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>20</width>
+                 <height>300</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </widget>
           </widget>
-         </widget>
-        </item>
-        <item>
-         <widget class="QGroupBox" name="groupBox">
+         </item>
+         <item>
+          <widget class="QGroupBox" name="groupBox">
           <property name="minimumSize">
            <size>
             <width>850</width>

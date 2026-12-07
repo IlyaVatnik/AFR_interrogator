@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 
-# Form implementation generated from reading ui file 'mainwindow.ui'
+# Form implementation generated from reading ui file 'UIs\mainwindow.ui'
 #
 # Created by: PyQt5 UI code generator 5.15.11
 #
@@ -187,6 +187,35 @@ class Ui_MainWindow(object):
         self.comboBox_FBG_to_plot_static_slice.addItem("")
         self.formLayout_2.setWidget(1, QtWidgets.QFormLayout.SpanningRole, self.groupBox_2)
         self.toolBox.addItem(self.page_3, "")
+        self.page_temperature = QtWidgets.QWidget()
+        self.page_temperature.setGeometry(QtCore.QRect(0, 0, 1109, 492))
+        self.page_temperature.setObjectName("page_temperature")
+        self.verticalLayout_temperature = QtWidgets.QVBoxLayout(self.page_temperature)
+        self.verticalLayout_temperature.setObjectName("verticalLayout_temperature")
+        self.groupBox_temperature = QtWidgets.QGroupBox(self.page_temperature)
+        self.groupBox_temperature.setMinimumSize(QtCore.QSize(0, 170))
+        self.groupBox_temperature.setObjectName("groupBox_temperature")
+        self.pushButton_start_temperature_measurements = QtWidgets.QPushButton(self.groupBox_temperature)
+        self.pushButton_start_temperature_measurements.setGeometry(QtCore.QRect(10, 30, 200, 23))
+        self.pushButton_start_temperature_measurements.setCheckable(True)
+        self.pushButton_start_temperature_measurements.setObjectName("pushButton_start_temperature_measurements")
+        self.pushButton_calibrate_temperatures = QtWidgets.QPushButton(self.groupBox_temperature)
+        self.pushButton_calibrate_temperatures.setGeometry(QtCore.QRect(230, 30, 220, 23))
+        self.pushButton_calibrate_temperatures.setObjectName("pushButton_calibrate_temperatures")
+        self.pushButton_choose_temperature_settings = QtWidgets.QPushButton(self.groupBox_temperature)
+        self.pushButton_choose_temperature_settings.setGeometry(QtCore.QRect(470, 30, 190, 23))
+        self.pushButton_choose_temperature_settings.setObjectName("pushButton_choose_temperature_settings")
+        self.lineEdit_temperature_settings_file = QtWidgets.QLineEdit(self.groupBox_temperature)
+        self.lineEdit_temperature_settings_file.setGeometry(QtCore.QRect(10, 65, 900, 20))
+        self.lineEdit_temperature_settings_file.setObjectName("lineEdit_temperature_settings_file")
+        self.label_temperature_info = QtWidgets.QLabel(self.groupBox_temperature)
+        self.label_temperature_info.setGeometry(QtCore.QRect(10, 95, 900, 42))
+        self.label_temperature_info.setWordWrap(True)
+        self.label_temperature_info.setObjectName("label_temperature_info")
+        self.verticalLayout_temperature.addWidget(self.groupBox_temperature)
+        spacerItem = QtWidgets.QSpacerItem(20, 300, QtWidgets.QSizePolicy.Minimum, QtWidgets.QSizePolicy.Expanding)
+        self.verticalLayout_temperature.addItem(spacerItem)
+        self.toolBox.addItem(self.page_temperature, "")
         self.verticalLayout.addWidget(self.toolBox)
         self.groupBox = QtWidgets.QGroupBox(self.scrollAreaWidgetContents)
         self.groupBox.setMinimumSize(QtCore.QSize(850, 370))
@@ -291,6 +320,16 @@ class Ui_MainWindow(object):
         self.comboBox_FBG_to_plot_static_slice.setItemText(15, _translate("MainWindow", "16"))
         self.comboBox_FBG_to_plot_static_slice.setItemText(16, _translate("MainWindow", "17"))
         self.toolBox.setItemText(self.toolBox.indexOf(self.page_3), _translate("MainWindow", "Work with saved data"))
+        self.groupBox_temperature.setTitle(_translate("MainWindow", "Temperature distribution"))
+        self.pushButton_start_temperature_measurements.setToolTip(_translate("MainWindow", "Start live spatial temperature distribution (open a separate pyqtgraph window)"))
+        self.pushButton_start_temperature_measurements.setText(_translate("MainWindow", "Start measurements"))
+        self.pushButton_calibrate_temperatures.setToolTip(_translate("MainWindow", "Record current FBG wavelengths and current temperature into the thermometry settings file"))
+        self.pushButton_calibrate_temperatures.setText(_translate("MainWindow", "Calibrate temperatures"))
+        self.pushButton_choose_temperature_settings.setToolTip(_translate("MainWindow", "Choose a different FBG thermometry settings file"))
+        self.pushButton_choose_temperature_settings.setText(_translate("MainWindow", "Choose settings file"))
+        self.lineEdit_temperature_settings_file.setText(_translate("MainWindow", "FBG_thermometry_settings.txt"))
+        self.label_temperature_info.setText(_translate("MainWindow", "Settings: FBG_thermometry_settings.txt"))
+        self.toolBox.setItemText(self.toolBox.indexOf(self.page_temperature), _translate("MainWindow", "Temperature distributions"))
         self.groupBox.setTitle(_translate("MainWindow", "Log"))
         self.pushButton_clearLog.setText(_translate("MainWindow", "Clear log"))
         self.label_FBG_lost.setText(_translate("MainWindow", "FBG jump"))
@@ -301,13 +340,3 @@ class Ui_MainWindow(object):
         self.action_load_parameters.setShortcut(_translate("MainWindow", "Ctrl+L"))
         self.action_delete_all_figures.setText(_translate("MainWindow", "Delete all figures"))
         self.action_delete_all_figures.setShortcut(_translate("MainWindow", "Ctrl+D"))
-
-
-if __name__ == "__main__":
-    import sys
-    app = QtWidgets.QApplication(sys.argv)
-    MainWindow = QtWidgets.QMainWindow()
-    ui = Ui_MainWindow()
-    ui.setupUi(MainWindow)
-    MainWindow.show()
-    sys.exit(app.exec_())

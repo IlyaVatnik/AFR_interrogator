@@ -7,6 +7,7 @@ import json
 import pickle
 import re
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -17,9 +18,10 @@ matplotlib.use("Qt5Agg")
 import matplotlib.pyplot as plt
 from matplotlib import cm
 
-from PyQt5.QtCore import QThread, QTimer, pyqtSignal
+from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QMainWindow, QFileDialog, QDialog, QLineEdit, QComboBox, QCheckBox,
+    QInputDialog,
 )
 
 from FBGRecorder import (
@@ -32,6 +34,14 @@ from interrogator import Interrogator, Params_interrogator
 from interrogator_IP_config import AFRConfiguratorRS232, find_afr_interrogator_port
 from long_term_measurements import (
     Long_term_measurement, Long_term_measurement_params,
+)
+from temperature_distribution import (
+    SETTINGS_FILENAME as TEMPERATURE_SETTINGS_FILENAME,
+    load_settings as load_temperature_settings,
+    save_settings as save_temperature_settings,
+    calibrate as calibrate_fbg_temperatures,
+    channels_summary as temperature_channels_summary,
+    live_temperature_distribution,
 )
 
 from UIs.MainWindowUI import Ui_MainWindow
@@ -109,6 +119,13 @@ class MainWindow(ThreadedMainWindow):
         self._stream_users = set()
         self._stop_live = None
         self._stop_acoustic = None
+        self._stop_temperature = None
+        self._temperature_window = None
+        self._temperature_settings_path = os.path.join(
+            self.path_to_main, TEMPERATURE_SETTINGS_FILENAME
+        )
+        self._temperature_lock = threading.RLock()
+        self._thermometry_settings = None
         self._jump_timer = QTimer(self)
         self._jump_timer.setInterval(200)
         self._jump_timer.timeout.connect(self._poll_jump_count)
@@ -126,6 +143,7 @@ class MainWindow(ThreadedMainWindow):
 
         self.init_interface()
         self.load_parameters_from_file(self.ParametersFileName)
+        self._refresh_temperature_info()
 
     def logText(self, text):
         self.ui.LogField.append(">" + str(text))
@@ -155,6 +173,16 @@ class MainWindow(ThreadedMainWindow):
         self.ui.pushButton_plot_live_acoustic_spectra.toggled[bool].connect(self.plot_live_acoustic_spectra)
         self.ui.pushButton_set_measurement_parameters.pressed.connect(self.set_measurement_parameters)
 
+        self.ui.pushButton_start_temperature_measurements.toggled[bool].connect(
+            self.temperature_measurements
+        )
+        self.ui.pushButton_calibrate_temperatures.clicked.connect(
+            self.calibrate_temperatures
+        )
+        self.ui.pushButton_choose_temperature_settings.clicked.connect(
+            self.choose_temperature_settings
+        )
+
         self.ui.pushButton_long_term_measurements.toggled[bool].connect(self.long_term_measurements)
         self.ui.pushButton_set_long_term_measurements_params.pressed.connect(
             self.set_long_term_measurements_params
@@ -181,6 +209,14 @@ class MainWindow(ThreadedMainWindow):
 
     def connect_interrogator(self, pressed):
         if pressed:
+            try:
+                if self.ui.pushButton_start_temperature_measurements.isChecked():
+                    self.ui.pushButton_start_temperature_measurements.setChecked(False)
+                elif self._stop_temperature is not None:
+                    self._stop_temperature()
+                    self._stop_temperature = None
+            except Exception:
+                pass
             # если от прошлого подключения что-то осталось — освободить порт до нового bind
             self._close_interrogator()
             try:
@@ -207,6 +243,8 @@ class MainWindow(ThreadedMainWindow):
                     self.ui.pushButton_plot_live_spectra.setChecked(False)
                 if self.ui.pushButton_long_term_measurements.isChecked():
                     self.ui.pushButton_long_term_measurements.setChecked(False)
+                if self.ui.pushButton_start_temperature_measurements.isChecked():
+                    self.ui.pushButton_start_temperature_measurements.setChecked(False)
             except Exception:
                 pass
 
@@ -469,6 +507,10 @@ class MainWindow(ThreadedMainWindow):
 
     def _acquire_stream(self, user):
         """Запускает поток кадров интеррогатора (если ещё не запущен) и возвращает общий FrameFanout."""
+        if self._stop_temperature is not None:
+            raise RuntimeError(
+                'Stop temperature measurements before starting live plots'
+            )
         if self._stream_fan is None:
             self.it.start_freq_stream(self.params.it.rep_rate)
             fan = FrameFanout(self.it, idle_sleep=0.0002)
@@ -590,6 +632,237 @@ class MainWindow(ThreadedMainWindow):
             except Exception as e:
                 self.logWarningText(str(e))
 
+    # ------------------------------------------------------------------
+    # Temperature distribution
+    # ------------------------------------------------------------------
+
+    def _sync_temperature_path_from_ui(self):
+        """Берёт путь к файлу настроек из поля ввода (с сохранением в Params.txt)."""
+        if not hasattr(self.ui, 'lineEdit_temperature_settings_file'):
+            return
+        try:
+            text = self.ui.lineEdit_temperature_settings_file.text().strip()
+        except Exception:
+            return
+        if not text:
+            try:
+                self.ui.lineEdit_temperature_settings_file.setText(
+                    self._temperature_settings_path
+                )
+            except Exception:
+                pass
+            return
+        if not os.path.isabs(text):
+            text = os.path.join(self.path_to_main, text)
+        self._temperature_settings_path = os.path.abspath(text)
+
+    def _load_thermometry_settings(self, create_if_missing=True):
+        self._sync_temperature_path_from_ui()
+        try:
+            self._thermometry_settings = load_temperature_settings(
+                self._temperature_settings_path, self.params.it,
+                create_if_missing=create_if_missing
+            )
+            self._refresh_temperature_info()
+            return self._thermometry_settings
+        except Exception as e:
+            self.logWarningText('Thermometry settings error: ' + str(e))
+            return None
+
+    def _refresh_temperature_info(self):
+        self._sync_temperature_path_from_ui()
+        if not hasattr(self.ui, 'label_temperature_info'):
+            return
+        try:
+            if self._thermometry_settings is None:
+                self._thermometry_settings = load_temperature_settings(
+                    self._temperature_settings_path, self.params.it,
+                    create_if_missing=True
+                )
+            data = self._thermometry_settings
+            cal = data.get('calibration_temperature_C')
+            cal_text = 'not calibrated' if cal is None else f'{cal:.1f} °C'
+            self.ui.label_temperature_info.setText(
+                'Settings: {}\nCalibration temperature: {}; channels: {}'.format(
+                    self._temperature_settings_path, cal_text,
+                    temperature_channels_summary(data)
+                )
+            )
+        except Exception as e:
+            try:
+                self.ui.label_temperature_info.setText(
+                    'Thermometry settings error: ' + str(e)
+                )
+            except Exception:
+                pass
+
+    def choose_temperature_settings(self):
+        self._sync_temperature_path_from_ui()
+        start_dir = os.path.dirname(self._temperature_settings_path) or self.path_to_main
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Select FBG thermometry settings', start_dir,
+            'Thermometry settings (*.txt *.json);;All files (*)'
+        )
+        if not path:
+            self.logWarningText(
+                'Settings file is not chosen or previous choice is preserved'
+            )
+            return
+        if self.ui.pushButton_start_temperature_measurements.isChecked():
+            self.logText(
+                'Stopping temperature measurements before changing settings file'
+            )
+            self.ui.pushButton_start_temperature_measurements.setChecked(False)
+        self._temperature_settings_path = os.path.abspath(path)
+        try:
+            self.ui.lineEdit_temperature_settings_file.setText(
+                self._temperature_settings_path
+            )
+        except Exception:
+            pass
+        self._thermometry_settings = None
+        if self._load_thermometry_settings(create_if_missing=False) is None:
+            return
+        self.logText('Temperature settings file: ' + self._temperature_settings_path)
+
+    def temperature_measurements(self, pressed: bool):
+        btn = self.ui.pushButton_start_temperature_measurements
+        if pressed:
+            if self.it is None:
+                self.logWarningText('Interrogator is not connected')
+                btn.setChecked(False)
+                return
+            if self._stream_fan is not None:
+                self.logWarningText(
+                    'Stop "Plot live dynamics" / "Plot live acoustic spectra" '
+                    'before temperature measurements'
+                )
+                btn.setChecked(False)
+                return
+            settings = self._load_thermometry_settings()
+            if settings is None:
+                btn.setChecked(False)
+                return
+            channels = [int(ch) for ch in self.params.it.channels]
+            if not channels:
+                self.logWarningText(
+                    'No enabled channels: set them in Set interrogator parameters'
+                )
+                btn.setChecked(False)
+                return
+            if not any(settings.get('channels', {}).get(str(ch)) for ch in channels):
+                self.logWarningText(
+                    'No thermometry data for enabled channels in '
+                    + self._temperature_settings_path
+                )
+                btn.setChecked(False)
+                return
+            try:
+                stop, win = live_temperature_distribution(
+                    settings,
+                    self.it,
+                    channels,
+                    averaging_time=(
+                        self.params.it.averaging_time_for_single_FBG_measurement
+                    ),
+                    lock=self._temperature_lock,
+                    title='Temperature distribution',
+                    on_error=self.logWarningText,
+                    on_closed=lambda: btn.setChecked(False),
+                )
+            except Exception as e:
+                self.logWarningText(str(e))
+                btn.setChecked(False)
+                return
+            self._stop_temperature = stop
+            self._temperature_window = win
+            self.logText('Temperature distribution started')
+        else:
+            try:
+                if self._stop_temperature is not None:
+                    try:
+                        self._stop_temperature()
+                    except Exception:
+                        pass
+                    self._stop_temperature = None
+                self._temperature_window = None
+                self.logText('Temperature distribution stopped')
+            except Exception as e:
+                self.logWarningText(str(e))
+
+    def calibrate_temperatures(self):
+        if self.it is None:
+            self.logWarningText('Interrogator is not connected')
+            return
+        if self._stream_fan is not None:
+            self.logWarningText(
+                'Stop "Plot live dynamics" / "Plot live acoustic spectra" '
+                'before temperature calibration'
+            )
+            return
+        btn = self.ui.pushButton_start_temperature_measurements
+        if btn.isChecked():
+            self.logText('Stopping temperature measurements before calibration')
+            btn.setChecked(False)
+        settings = self._load_thermometry_settings()
+        if settings is None:
+            return
+        default_temp = settings.get('calibration_temperature_C')
+        if default_temp is None:
+            default_temp = 25.0
+        temp, ok = QInputDialog.getDouble(
+            self, 'Temperature calibration',
+            'Current temperature, °C:',
+            float(default_temp), -273.15, 10000.0, 2
+        )
+        if not ok:
+            return
+        try:
+            self.setCursor(Qt.WaitCursor)
+        except Exception:
+            pass
+        try:
+            meas = self.it.get_averaged_single_FBG_measurement(
+                self.params.it.averaging_time_for_single_FBG_measurement
+            )
+        except Exception as e:
+            self.logWarningText('Calibration measurement error: ' + str(e))
+            return
+        finally:
+            try:
+                self.unsetCursor()
+            except Exception:
+                pass
+        if not meas:
+            self.logWarningText('Calibration failed: no measurement from interrogator')
+            return
+        channels = [int(ch) for ch in self.params.it.channels]
+        try:
+            stats = calibrate_fbg_temperatures(
+                settings, meas, float(temp), channels,
+                lock=self._temperature_lock
+            )
+        except Exception as e:
+            self.logWarningText('Calibration error: ' + str(e))
+            return
+        try:
+            save_temperature_settings(self._temperature_settings_path, settings)
+        except Exception as e:
+            self.logWarningText('Cannot save thermometry settings: ' + str(e))
+            return
+        self._refresh_temperature_info()
+        self.logText(
+            'Temperature calibrated at {:.2f} °C: matched {}, missing {}'.format(
+                float(temp), stats.get('matched', 0), stats.get('missing', 0)
+            )
+        )
+        for ch, st in stats.get('channels', {}).items():
+            self.logText(
+                '  CH{}: {} peaks, {} matched, {} missing'.format(
+                    ch, st.get('peaks', 0), st.get('matched', 0), st.get('missing', 0)
+                )
+            )
+
     def recording(self):
         if self.it is None:
             self.logWarningText('Interrogator is not connected')
@@ -599,6 +872,12 @@ class MainWindow(ThreadedMainWindow):
             self.logWarningText(
                 'Stop "Plot live dynamics" / "Plot live acoustic spectra" before recording '
                 '(otherwise the frames would be split between the live plots and the recorder)'
+            )
+            return
+
+        if self._stop_temperature is not None:
+            self.logWarningText(
+                'Stop "Temperature distributions" before recording'
             )
             return
 
@@ -1114,6 +1393,8 @@ class MainWindow(ThreadedMainWindow):
             if 'main_window' in Dicts:
                 set_widget_values(self, Dicts['main_window'])
 
+            self._thermometry_settings = None
+            self._refresh_temperature_info()
             self.logText('\nParameters loaded\n')
 
         except FileNotFoundError:
@@ -1151,6 +1432,14 @@ class MainWindow(ThreadedMainWindow):
     def closeEvent(self, event):
         # При закрытии окна — тот же путь, что и по кнопке Disconnect
         try:
+            if self.ui.pushButton_start_temperature_measurements.isChecked():
+                self.ui.pushButton_start_temperature_measurements.setChecked(False)
+            elif self._stop_temperature is not None:
+                self._stop_temperature()
+                self._stop_temperature = None
+        except Exception:
+            pass
+        try:
             if self.ui.pushButton_connect_it.isChecked():
                 self.ui.pushButton_connect_it.setChecked(False)
             else:
@@ -1160,6 +1449,11 @@ class MainWindow(ThreadedMainWindow):
         super().closeEvent(event)
 
     def __del__(self):
+        try:
+            if self._stop_temperature is not None:
+                self._stop_temperature()
+        except Exception:
+            pass
         try:
             self._close_interrogator()
         except Exception:

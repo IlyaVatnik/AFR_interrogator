@@ -1,0 +1,22 @@
+{
+    "alpha_pm_per_C": 10.6,
+    "tolerance_nm": 5.0,
+    "colorbar_range": [0, 100],
+    "update_interval_sec": 1.0,
+    "calibration_temperature_C": null,
+    "channels": {
+        "1": [
+            {"fbg": 1, "coord": 0.00, "wl_nm": 1528.9935},
+            {"fbg": 2, "coord": 0.30, "wl_nm": 1531.0193},
+            {"fbg": 3, "coord": 0.50, "wl_nm": 1532.9590},
+            {"fbg": 4, "coord": 0.60, "wl_nm": 1534.9167},
+            {"fbg": 5, "coord": 0.65, "wl_nm": 1538.1387},
+            {"fbg": 6, "coord": 0.70, "wl_nm": 1541.1891},
+            {"fbg": 7, "coord": 0.75, "wl_nm": 1544.0950},
+            {"fbg": 8, "coord": 0.80, "wl_nm": 1546.9267},
+            {"fbg": 9, "coord": 0.85, "wl_nm": 1550.0167},
+            {"fbg": 10, "coord": 0.90, "wl_nm": 1553.0858},
+            {"fbg": 11, "coord": 1.50, "wl_nm": 1554.9849}
+        ]
+    }
+}

@@ -4,8 +4,8 @@ from PyQt5 import QtWidgets, QtGui
 from packaging import version
 import os
 import sys
-__version__ = '2.1.1'
-__date__ = '2026.11.20'
+__version__ = '2.2.0'
+__date__ = '2026.12.07'
 
 def resource_path(name):
     base = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
